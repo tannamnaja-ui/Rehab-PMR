@@ -342,6 +342,8 @@ async function handle(name, p, session, req, res) {
       const r = await his.pull(cfg, sys, from, to);
       // อัปเดตตาราง mapping ตาม HOSxP (รหัส F43 / ราคา ที่แก้ใน HOSxP จะตามมาเอง) — ไม่ให้ล้มทั้ง sync ถ้าพลาด
       try { await refreshMapping(session, false); } catch (e) { r.warnings.push('อัปเดตรหัสหัตถการจาก HOSxP: ' + e.message); }
+      // เคสกายอุปกรณ์ที่เคยดึงไว้ก่อนหน้า (ยังไม่ส่ง) → เอาออกจากคิว
+      const devPurged = store.purgeDevice(r.deviceCodes || []).cases;
       const idx = store.mappingIndex();
       let created = 0, updated = 0;
       store.tx(() => {
@@ -357,8 +359,8 @@ async function handle(name, p, session, req, res) {
           store.updateCase(u.id, rules.evaluate(cur, sys, idx));
         }
       });
-      store.audit(session, 'SYNC_HIS', 'pmr_case', null, { from, to, fetched: r.cases.length, created, updated, warnings: r.warnings });
-      return { from, to, fetched: r.cases.length, created, updated, warnings: r.warnings, elapsed: Date.now() - t0, syncedAt: new Date().toISOString() };
+      store.audit(session, 'SYNC_HIS', 'pmr_case', null, { from, to, fetched: r.cases.length, created, updated, deviceSkipped: r.devSkipped, devicePurged: devPurged, warnings: r.warnings });
+      return { from, to, fetched: r.cases.length, created, updated, deviceSkipped: r.devSkipped, warnings: r.warnings, elapsed: Date.now() - t0, syncedAt: new Date().toISOString() };
     }
 
     case 'case.list': {
@@ -451,12 +453,12 @@ async function handle(name, p, session, req, res) {
     /* ===== HOSxP lookups / mapping ===== */
     case 'his.doctors': return { doctors: await his.doctors(await hisCfg(session), p.q) };
     case 'his.items': return { items: await his.items(await hisCfg(session), cfgStore.systemView()) };
-    case 'map.list': return { mapping: store.listMapping() };
+    case 'map.list': return { mapping: store.listMapping(), auto: mapAutoInfo() };
 
     // นำเข้ารายการบริการกายภาพที่เปิดใช้งานใน HOSxP เข้าตาราง mapping อัตโนมัติ (เพิ่มเฉพาะรหัสใหม่)
     case 'map.auto': {
       const r = await refreshMapping(session, true);
-      return { imported: r.added, updated: r.updated, total: r.total, mapping: store.listMapping() };
+      return { imported: r.added, updated: r.updated, deviceRemoved: r.deviceRemoved || 0, total: r.total, mapping: store.listMapping(), auto: mapAutoInfo() };
     }
     // คืนแถวที่แก้เองกลับไปใช้รหัส F43 / ราคาจาก HOSxP
     case 'map.reset': {
@@ -678,8 +680,11 @@ async function refreshMapping(session, force) {
   if (!force && Date.now() - lastMapRefresh < 10 * 60 * 1000) return { added: 0, updated: 0, total: 0 };
   const items = await his.items(await hisCfg(session), cfgStore.systemView());
   const r = store.autoMapping(items);
+  // ตัดรายการกายอุปกรณ์ออกจากตาราง mapping (และเคสที่ยังไม่ส่ง)
+  const pg = store.purgeDevice(await his.deviceCodes(await hisCfg(session)));
+  r.deviceRemoved = pg.mapping;
   lastMapRefresh = Date.now();
-  if (r.added || r.updated) {
+  if (r.added || r.updated || pg.mapping || pg.cases) {
     store.audit(session, 'MAPPING_AUTO', 'pmr_code_mapping', null, r);
     reevaluateOpen();
   }
@@ -749,6 +754,27 @@ function dashboard(rows) {
 /* ---------------- ปลายทางอื่น ---------------- */
 app.get('/health', (req, res) => res.json({ ok: true, service: 'Rehab PMR', port: Number(PORT) }));
 app.use((req, res) => fail(res, 404, 'ไม่พบปลายทางที่ร้องขอ'));
+
+/* ---------------- อัปเดตตาราง mapping ตาม HOSxP อัตโนมัติ (เบื้องหลัง ไม่ต้องเปิดหน้าจอ) ---------------- */
+const MAP_AUTO_MS = 10 * 60 * 1000;
+let mapAutoState = { at: null, ok: null, error: '', added: 0, updated: 0, deviceRemoved: 0 };
+async function autoMapTick() {
+  const c = cfgStore.load();
+  if (!c.host || !c.database || !c.username) return;   // ยังไม่ได้ตั้งค่าการเชื่อมต่อ
+  try {
+    const r = await refreshMapping({ u: 'system', r: 'SYSTEM' }, true);
+    mapAutoState = { at: new Date().toISOString(), ok: true, error: '', added: r.added, updated: r.updated, deviceRemoved: r.deviceRemoved || 0 };
+  } catch (e) {
+    mapAutoState = Object.assign({}, mapAutoState, { at: new Date().toISOString(), ok: false, error: e.message || String(e) });
+    console.warn('[mapping] อัปเดตจาก HOSxP อัตโนมัติไม่สำเร็จ:', mapAutoState.error);
+  }
+}
+/** สถานะสำหรับหน้าจอ: อัปเดตจาก HOSxP ล่าสุดเมื่อไร (รวมกรณีกดปุ่ม/เปิดแท็บ/ดึงคิวงาน) */
+function mapAutoInfo() {
+  return { at: lastMapRefresh ? new Date(lastMapRefresh).toISOString() : null, everyMin: MAP_AUTO_MS / 60000, ok: mapAutoState.ok, error: mapAutoState.ok === false ? mapAutoState.error : '' };
+}
+setTimeout(autoMapTick, 15 * 1000);
+setInterval(autoMapTick, MAP_AUTO_MS);
 
 app.listen(PORT, () => {
   const c = cfgStore.load();

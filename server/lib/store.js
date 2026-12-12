@@ -256,26 +256,64 @@ function autoMapping(items) {
       if (!rows) {
         // รายการใหม่: รหัส PMR = F43, อัตราชดเชย = ราคาใน HOSxP (physic_items.price)
         run(`INSERT OR IGNORE INTO pmr_code_mapping (his_proc_code, his_proc_name, pmr_code, pmr_name, target_group, service_setting, tariff_amount, is_active, manual, his_price)
-             VALUES (?,?,?,?,?,?,?,1,0,?)`, code, name, f43, '', 'GENERAL', code.startsWith('CF') ? 'IPD' : 'OPD', price, price);
+             VALUES (?,?,?,?,?,?,?,1,0,?)`, code, name, f43, name, 'GENERAL', code.startsWith('CF') ? 'IPD' : 'OPD', price, price);
         added++;
         continue;
       }
       for (const m of rows) {
-        // แถวที่ยังเป็นค่าจาก HOSxP → อัปเดตตาม HOSxP / แถวที่แก้เอง → เก็บราคา HOSxP ไว้อ้างอิงอย่างเดียว
-        if (!m.manual && (m.his_proc_name !== name || m.pmr_code !== f43 || Number(m.tariff_amount) !== price)) {
-          run('UPDATE pmr_code_mapping SET his_proc_name = ?, pmr_code = ?, tariff_amount = ?, his_price = ? WHERE id = ?', name, f43, price, price, m.id);
+        if (!m.manual) {
+          // แถวที่ยังเป็นค่าจาก HOSxP → ชื่อ / ชื่อรายการเบิก / รหัส F43 / ราคา ตาม HOSxP ทั้งหมด
+          if (m.his_proc_name !== name || (m.pmr_name || '') !== name || m.pmr_code !== f43 || Number(m.tariff_amount) !== price || Number(m.his_price) !== price) {
+            run('UPDATE pmr_code_mapping SET his_proc_name = ?, pmr_name = ?, pmr_code = ?, tariff_amount = ?, his_price = ? WHERE id = ?', name, name, f43, price, price, m.id);
+            updated++;
+          }
+        } else if (m.his_proc_name !== name || Number(m.his_price) !== price) {
+          // แถวที่แก้เอง → ชื่อใน HOSxP และราคาอ้างอิงตาม HOSxP (รหัส PMR / อัตรา / ชื่อรายการเบิก ที่ผู้ใช้กำหนดคงไว้)
+          run('UPDATE pmr_code_mapping SET his_proc_name = ?, his_price = ? WHERE id = ?', name, price, m.id);
           updated++;
-        } else if (Number(m.his_price) !== price) {
-          run('UPDATE pmr_code_mapping SET his_price = ? WHERE id = ?', price, m.id);
         }
       }
     }
   });
-  return { added, updated };
+  // ชื่อหัตถการในเคสที่ยังไม่ส่ง (ทุกช่วงวันที่) ให้ตรงกับชื่อใน HOSxP
+  const names = new Map(items.map((it) => [String(it.code || '').trim(), String(it.name || '').replace(/^\[IPD\]\s*/, '')]));
+  let caseNames = 0;
+  tx(() => {
+    for (const r of all("SELECT DISTINCT his_proc_code AS c, his_proc_name AS n FROM pmr_case WHERE his_proc_code IS NOT NULL AND claim_status NOT IN ('EXPORTED','ACCEPTED')")) {
+      const nm = names.get(r.c);
+      if (nm && nm !== r.n) {
+        caseNames += Number(run("UPDATE pmr_case SET his_proc_name = ? WHERE his_proc_code = ? AND claim_status NOT IN ('EXPORTED','ACCEPTED') AND COALESCE(his_proc_name,'') <> ?", nm, r.c, nm).changes);
+      }
+    }
+  });
+  return { added, updated, caseNames };
 }
 
 /** คืนแถวกลับไปใช้ค่าจาก HOSxP (manual=0) — จะถูกอัปเดตตาม HOSxP ในรอบถัดไป */
 const resetMapping = (id) => run('UPDATE pmr_code_mapping SET manual = 0 WHERE id = ?', id);
+
+/**
+ * ตัดรายการกายอุปกรณ์ออกจากแอป
+ *  - ลบแถวในตาราง mapping ที่เป็นรหัสกายอุปกรณ์
+ *  - ลบเคสในคิวที่ยังไม่เคยส่ง (ไม่มีประวัติในรอบส่งออก) ที่เป็นรายการกายอุปกรณ์จากทะเบียนกายภาพ
+ * @param codes Iterable<string> รหัส physic_items_id ของกายอุปกรณ์
+ */
+function purgeDevice(codes) {
+  const list = [...codes].map(String).filter(Boolean);
+  let mapping = 0, cases = 0;
+  if (!list.length) return { mapping, cases };
+  tx(() => {
+    for (const part of chunk(list, 400)) {
+      const ph = part.map(() => '?').join(',');
+      mapping += Number(run(`DELETE FROM pmr_code_mapping WHERE his_proc_code IN (${ph})`, ...part).changes);
+      cases += Number(run(`DELETE FROM pmr_case WHERE source IN ('D','I') AND his_proc_code IN (${ph})
+          AND claim_status NOT IN ('EXPORTED','ACCEPTED')
+          AND id NOT IN (SELECT case_id FROM pmr_submission_item)`, ...part).changes);
+    }
+  });
+  return { mapping, cases };
+}
+function chunk(a, n) { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; }
 
 /** หา mapping ของรหัส HOSxP ตามประเภทบริการ (ถ้าไม่มีของประเภทนั้นใช้ของประเภทใดก็ได้) */
 function mappingIndex() {
@@ -414,7 +452,7 @@ module.exports = {
   db, DB_FILE, ROLES, tx,
   roleOf, setRole, deleteRole, listRoles, syncAdmin,
   audit, auditList,
-  listMapping, saveMapping, deleteMapping, mappingIndex, autoMapping, resetMapping,
+  listMapping, saveMapping, deleteMapping, mappingIndex, autoMapping, resetMapping, purgeDevice,
   upsertCase, getCase, updateCase, listCases, casesOfHn,
   addAssessment, assessmentsOfHn, deleteAssessment,
   createBatch, updateBatchApi, listBatches, getBatch, batchItems, setItemResult, rejectedOpen, caseHistory, nextBatchCode

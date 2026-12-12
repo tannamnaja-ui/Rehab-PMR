@@ -64,19 +64,20 @@
   /* ---------- แท็บ 2: Mapping ---------- */
   async function mapping(box) {
     box.innerHTML = '<div class="toolbar"><div class="row"><button class="btn btn-primary btn-sm" id="mAdd">＋ เพิ่มการจับคู่</button><button class="btn btn-sm" id="mHis">📥 เลือกจากรายการบริการใน HOSxP</button>' +
+      '<button class="btn btn-blue btn-sm" id="mSync" title="ดึงรหัส F43 (PMR_CODE) และราคาล่าสุดจาก HOSxP รวมถึงรายการที่เพิ่มใหม่ใน HOSxP">🔄 อัปเดต PMR CODE จาก HOSxP</button>' +
       '<span class="grow"></span><button class="btn btn-sm" id="mImp">⬆ นำเข้า CSV</button><button class="btn btn-sm" id="mExp">⬇ ส่งออก CSV (เปิดด้วย Excel)</button></div></div>' +
       '<div class="toolbar"><div class="row"><span class="small muted" id="mInfo">กำลังนำเข้ารายการบริการที่เปิดใช้งานจาก HOSxP…</span><span class="grow"></span>' +
       '<label class="row small"><input type="checkbox" id="mOnlyMiss"> แสดงเฉพาะที่ยังไม่ระบุรหัส PMR</label><input class="input input-sm" id="mQ" placeholder="ค้นหารหัส/ชื่อ…" style="width:200px"></div></div>' +
       '<div class="card"><div class="tbl-wrap" style="max-height:calc(100vh - 320px)"><table class="tbl"><thead><tr><th>รหัส HOSxP</th><th>ชื่อใน HOSxP</th><th>รหัส PMR</th><th>ชื่อรายการเบิก</th><th>กลุ่มเป้าหมาย</th><th>ประเภทบริการ</th><th class="right">อัตราชดเชย</th><th class="right">ราคา HOSxP</th><th>ที่มา</th><th>ใช้งาน</th><th></th></tr></thead><tbody></tbody></table></div></div>';
-    var rows = [];
+    var rows = [], autoInfo = null, autoTimer = null;
     async function load() {
       // นำเข้าอัตโนมัติ: รายการบริการกายภาพที่เปิดใช้งานใน HOSxP ที่ยังไม่มีในตาราง
       try {
         var a = await API.call('map.auto', {});
-        rows = a.mapping;
+        rows = a.mapping; autoInfo = a.auto;
         if (a.imported || a.updated) UI.toast('อัปเดตจาก HOSxP แล้ว', (a.imported ? 'เพิ่มใหม่ ' + a.imported + ' รายการ ' : '') + (a.updated ? 'อัปเดตรหัส/ราคา ' + a.updated + ' รายการ' : ''), 'ok', 4000);
       } catch (e) {
-        rows = (await API.call('map.list', {})).mapping;
+        var ml = await API.call('map.list', {}); rows = ml.mapping; autoInfo = ml.auto;
         UI.toast('นำเข้าจาก HOSxP ไม่สำเร็จ', e.message, 'warn');
       }
       draw();
@@ -84,9 +85,13 @@
     var missing = function (m) { return !String(m.pmr_code || '').trim(); };
     function draw() {
       var miss = rows.filter(missing).length;
-      $('#mInfo', box).innerHTML = 'ทั้งหมด <b>' + rows.length + '</b> รายการ · ระบุรหัส PMR แล้ว <b>' + (rows.length - miss) + '</b> · ' +
+      var au = autoInfo ? '<div class="small" style="margin-bottom:4px">' +
+          (autoInfo.ok === false ? '<span style="color:var(--err)">⚠ อัปเดตจาก HOSxP อัตโนมัติไม่สำเร็จ: ' + esc(autoInfo.error) + '</span>'
+            : '<span style="color:var(--g-700)">🔄 อัปเดตตาม HOSxP อัตโนมัติทุก ' + autoInfo.everyMin + ' นาที</span>') +
+          (autoInfo.at ? ' · ล่าสุด ' + esc(UI.thaiDateTime(autoInfo.at)) : '') + '</div>' : '';
+      $('#mInfo', box).innerHTML = au + 'ทั้งหมด <b>' + rows.length + '</b> รายการ · ระบุรหัส PMR แล้ว <b>' + (rows.length - miss) + '</b> · ' +
         (miss ? '<span style="color:var(--err)">ยังไม่ระบุรหัส PMR <b>' + miss + '</b></span>' : 'ครบทุกรายการ') +
-        ' · แก้เอง <b>' + rows.filter(function (m) { return m.manual; }).length + '</b> <span class="muted">(แถว "HOSxP" อัปเดตรหัส F43 และราคาตาม HOSxP อัตโนมัติ)</span>';
+        ' · แก้เอง <b>' + rows.filter(function (m) { return m.manual; }).length + '</b> <span class="muted">(แถว "HOSxP" อัปเดตชื่อ รหัส F43 และราคาตาม HOSxP อัตโนมัติ)</span>';
       var only = $('#mOnlyMiss', box).checked, q = $('#mQ', box).value.trim().toLowerCase();
       $('tbody', box).innerHTML = rows.map(function (m, i) {
         if (only && !missing(m)) return '';
@@ -111,7 +116,7 @@
       m = m || { service_setting: 'OPD', target_group: 'GENERAL', is_active: 1, tariff_amount: 0 };
       var groups = [['GENERAL', 'ทั่วไป (ทุกกลุ่ม)']].concat((App.sys.sys.targetGroups || []).map(function (g) { return [g.key, g.label]; }));
       var d = UI.modal(m.id ? 'แก้ไขการจับคู่รหัส' : 'เพิ่มการจับคู่รหัส',
-        '<div class="grid2"><label class="field"><span>รหัสใน HOSxP *</span><input class="input" id="eHis" value="' + esc(m.his_proc_code || '') + '"></label><label class="field"><span>ชื่อใน HOSxP</span><input class="input" id="eHisN" value="' + esc(m.his_proc_name || '') + '"></label>' +
+        '<div class="grid2"><label class="field"><span>รหัสใน HOSxP *</span><input class="input" id="eHis" value="' + esc(m.his_proc_code || '') + '"></label><label class="field"><span>ชื่อใน HOSxP' + (m.id ? ' (ตาม HOSxP อัตโนมัติ)' : '') + '</span><input class="input" id="eHisN" value="' + esc(m.his_proc_name || '') + '"' + (m.id ? ' readonly style="background:var(--g-50)"' : '') + '></label>' +
         '<label class="field"><span>รหัส PMR / รหัสเบิก *</span><input class="input" id="ePmr" value="' + esc(m.pmr_code || '') + '"></label><label class="field"><span>ชื่อรายการเบิก</span><input class="input" id="ePmrN" value="' + esc(m.pmr_name || '') + '"></label>' +
         '<label class="field"><span>กลุ่มเป้าหมาย</span><select class="input" id="eGrp">' + groups.map(function (g) { return '<option value="' + g[0] + '"' + (g[0] === m.target_group ? ' selected' : '') + '>' + esc(g[1]) + '</option>'; }).join('') + '</select></label>' +
         '<label class="field"><span>ประเภทบริการ</span><select class="input" id="eSet">' + Object.keys(App.sys.settings).map(function (k) { return '<option value="' + k + '"' + (k === m.service_setting ? ' selected' : '') + '>' + esc(App.sys.settings[k]) + '</option>'; }).join('') + '</select></label>' +
@@ -127,6 +132,28 @@
     $('#mAdd').addEventListener('click', function () { editMap(null); });
     $('#mOnlyMiss').addEventListener('change', draw);
     $('#mQ').addEventListener('input', draw);
+    // อัปเดตทันทีจาก HOSxP: เพิ่มรายการใหม่ + อัปเดตรหัส F43/ราคา ของแถวที่มาจาก HOSxP (แถว "แก้เอง" ไม่ถูกทับ)
+    clearInterval(autoTimer);
+    autoTimer = setInterval(async function () {
+      if (!document.body.contains(box) || !$('#mInfo', box)) return clearInterval(autoTimer);
+      if (document.hidden || document.querySelector('.modal-bg')) return;
+      try { var ml = await API.call('map.list', {}); rows = ml.mapping; autoInfo = ml.auto; draw(); } catch (e) { /* เงียบ */ }
+    }, 60 * 1000);
+    $('#mSync').addEventListener('click', async function () {
+      var btn = this, before = rows.filter(function (m) { return String(m.pmr_code || '').trim(); }).length;
+      UI.busy(btn, true, 'กำลังอัปเดตจาก HOSxP…');
+      try {
+        var a = await API.call('map.auto', {});
+        rows = a.mapping; autoInfo = a.auto; draw();
+        var after = rows.filter(function (m) { return String(m.pmr_code || '').trim(); }).length;
+        var manual = rows.filter(function (m) { return m.manual; }).length;
+        UI.toast(a.imported || a.updated ? 'อัปเดต PMR CODE จาก HOSxP แล้ว' : 'ข้อมูลตรงกับ HOSxP แล้ว',
+          'รายการใน HOSxP ' + UI.num(a.total) + ' · เพิ่มใหม่ ' + UI.num(a.imported || 0) + ' · อัปเดต ' + UI.num(a.updated || 0) +
+          (a.deviceRemoved ? '\nตัดรายการกายอุปกรณ์ออก ' + UI.num(a.deviceRemoved) + ' รายการ' : '') + '\nมี PMR CODE ' + UI.num(before) + ' → ' + UI.num(after) + ' รายการ' + (manual ? '\n(แถว "แก้เอง" ' + manual + ' รายการ ไม่ถูกทับ)' : ''),
+          'ok', 6000);
+      } catch (e) { UI.toast('อัปเดตจาก HOSxP ไม่สำเร็จ', e.message, 'err'); }
+      UI.busy(btn, false);
+    });
     $('#mHis').addEventListener('click', async function () {
       UI.busy(this, true, 'โหลด…');
       try {

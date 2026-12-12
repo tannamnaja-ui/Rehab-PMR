@@ -226,6 +226,16 @@ async function pull(cfg, sys, from, to) {
     e.status = 502;
     throw e;
   }
+  // ตัดรายการกายอุปกรณ์ออก — ผู้ป่วยที่มีเฉพาะกายอุปกรณ์จะไม่เข้าคิวงานส่งออก
+  const dev = await deviceCodes(cfg);
+  let devSkipped = 0;
+  if (dev.size) {
+    for (let i = raw.length - 1; i >= 0; i--) {
+      const x = raw[i];
+      const code = s(x.item_id) || (x.src === 'I' && s(x.cf_id) ? 'CF' + s(x.cf_id) : '');
+      if ((x.src === 'D' || x.src === 'I') && code && dev.has(code)) { raw.splice(i, 1); devSkipped++; }
+    }
+  }
   const { P, Dc, T, A, OD, ID, B } = await enrich(cfg, raw);
   const cases = [];
   for (const r of raw) {
@@ -290,10 +300,37 @@ async function pull(cfg, sys, from, to) {
       his_barthel_current: bl.length > 1 ? bl[bl.length - 1].score : null
     });
   }
-  return { cases, warnings, raw: raw.length };
+  return { cases, warnings, raw: raw.length, devSkipped, deviceCodes: [...dev] };
 }
 
-/** รายการหัตถการ/บริการกายภาพใน HOSxP สำหรับหน้าจับคู่รหัส */
+/**
+ * รหัสรายการ "กายอุปกรณ์" ใน HOSxP — ไม่นำมาส่งออก/จับคู่รหัส
+ * เงื่อนไข: physic_items.physic_items_tool_chk = 'Y' หรืออยู่ในกลุ่ม (physic_group) ชื่อ "กายอุปกรณ์"
+ * @returns {Promise<Set<string>>}
+ */
+async function deviceCodes(cfg) {
+  const like = '%กายอุปกรณ์%';
+  const rows = await db.query(cfg, `SELECT i.physic_items_id AS id FROM physic_items i
+      LEFT JOIN physic_group g ON g.physic_group_id = i.physic_group_id
+      WHERE i.physic_items_tool_chk = 'Y' OR g.physic_group_name LIKE ?`, [like])
+    .catch(() => db.query(cfg, `SELECT i.physic_items_id AS id FROM physic_items i
+      JOIN physic_group g ON g.physic_group_id = i.physic_group_id WHERE g.physic_group_name LIKE ?`, [like]))
+    .catch(() => []);
+  const set = new Set(rows.map((r) => String(r.id)));
+  // ผู้ป่วยใน: โปรแกรมการรักษา (physic_consult_for) ที่เป็นกายอุปกรณ์ ดูจากชื่อ (ไม่รวมรายการ "training" เช่น Orthotic or prosthetic training)
+  const cf = await db.query(cfg, 'SELECT physic_consult_for_id AS id, physic_consult_for_name AS name FROM physic_consult_for', []).catch(() => []);
+  for (const r of cf) if (isDeviceName(r.name)) set.add('CF' + r.id);
+  return set;
+}
+
+/** ชื่อโปรแกรม/รายการที่เป็นกายอุปกรณ์ (เฝือก/ดาม/support/รองเท้า/แผ่นรองเท้า) */
+function isDeviceName(name) {
+  const n = s(name).toLowerCase();
+  if (!n || /training|ฝึก/.test(n)) return false;
+  return /splint|support|brace|insole|shoe|off\s*-?\s*loading|orthosis|prosthesis|กายอุปกรณ์|รองเท้า|ดาม|เฝือก|อุปกรณ์เสริม|ขาเทียม|แขนเทียม/.test(n);
+}
+
+/** รายการหัตถการ/บริการกายภาพใน HOSxP สำหรับหน้าจับคู่รหัส (ไม่รวมกายอุปกรณ์) */
 async function items(cfg, sys) {
   if (sys.pullSource === 'clinic') {
     try {
@@ -306,8 +343,10 @@ async function items(cfg, sys) {
     .catch(() => db.query(cfg, 'SELECT physic_items_id AS id, name, f43_rehab_code AS rehab, price FROM physic_items ORDER BY physic_items_id', []));
   // โปรแกรมการรักษาผู้ป่วยใน (physic_consult_for) ใช้รหัส CF<id> — ใช้จับคู่เคส IPD ที่ไม่มี physic_items_id
   const cf = await db.query(cfg, "SELECT physic_consult_for_id AS id, physic_consult_for_name AS name FROM physic_consult_for WHERE active_status = 'Y' ORDER BY physic_consult_for_id", []).catch(() => []);
-  return rows.map((r) => ({ code: String(r.id), name: s(r.name), rehab: s(r.rehab), price: Number(r.price) || 0 }))
-    .concat(cf.map((r) => ({ code: 'CF' + r.id, name: '[IPD] ' + s(r.name), rehab: '' })));
+  const dev = await deviceCodes(cfg);
+  return rows.filter((r) => !dev.has(String(r.id)))
+    .map((r) => ({ code: String(r.id), name: s(r.name), rehab: s(r.rehab), price: Number(r.price) || 0 }))
+    .concat(cf.filter((r) => !dev.has('CF' + r.id)).map((r) => ({ code: 'CF' + r.id, name: '[IPD] ' + s(r.name), rehab: '' })));
 }
 
 /** ค้นหาผู้ให้บริการ (ตาราง doctor) */
@@ -323,4 +362,4 @@ async function ping(cfg) {
   return Date.now() - t;
 }
 
-module.exports = { pull, items, doctors, ping, normIcd };
+module.exports = { pull, items, doctors, ping, normIcd, deviceCodes };
