@@ -18,3 +18,5 @@ build/runtime/
 build/prereq/
 build/launcher/
 build/*.exe
+build/icon.ico
+build/icon-preview.png
