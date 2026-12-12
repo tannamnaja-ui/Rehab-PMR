@@ -1,0 +1,20 @@
+node_modules/
+
+# ค่าการเชื่อมต่อ / กุญแจเข้ารหัส ของแต่ละเครื่อง — ห้ามขึ้น repo
+config/connection.json
+config/.secret
+
+# ฐานข้อมูลของแอป (มีข้อมูลผู้ป่วย) และไฟล์ส่งออก — ห้ามขึ้น repo
+data/
+exports/
+logs/
+*.log
+
+# ผลลัพธ์จากการ build ตัวติดตั้ง
+dist/
+build/src/
+build/app/
+build/runtime/
+build/prereq/
+build/launcher/
+build/*.exe

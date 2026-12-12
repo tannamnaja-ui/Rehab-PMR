@@ -1,0 +1,419 @@
+ให้สร้างระบบ Rehab PMR
+ให้โปรเจคนี้ใช้ port 3503 และสีทุกหน้าจอเป็นสีเขียวอ่อนพาสเทลแบบสวยงาม สบายตา
+
+โดยหน้าแรกให้สร้าง 
+หน้า login มี username และ password 
+และให้มีปุ่ม ตั้งค่าการเชื่อมต่อ โดยเมื่อกดเข้าไปตั้งค่า 
+ให้สามารถเลือกได้ว่า จะเชื่อมต่อด้วย MySQL หรือ PostgreSQL
+ให้มีช่องให้ใส่ดังนี้
+IP Server
+Port
+Database
+username
+password
+มีปุ่ม ทดสอบการเชื่อมต่อ 
+มีปุ่ม บันทึกข้อมูลเชื่อมต่อ เมื่อกดปุ่มนี้ให้เด้งกลับไปที่หน้าจอ login
+และจำค่าการเชื่อมต่อ ที่ใส่ไว้
+
+และทำให้ API ใช้ token ในการตอบกลับข้อมูลเวลามีคนเจาะ
+
+เข้ารหัสเส้น API ที่ใช้ แต่หน้าจอแสดงปกติ
+ให้ gen token ไว้ที่หน้าการเชื่อมต่อ เพิ่มช่อง token ตามที่แต่ละโรงพยาบาล ให้ขึ้นต้นด้วยรหัสสถานพยาบาล ตามด้วยการgen รหัสอีก 10 หลัก
+ถ้าใคร copy url ไปยิง postman ต้องให้ใส่ token ก่อนเท่านั้นจึงจะส่งข้อมูลกลับไปให้
+
+
+โดย login เข้าใช้งาน ให้ใช้ข้อมูลของฐานข้อมูลที่เชื่อมต่อ 
+จากตาราง officer โดยใช้
+username จาก officer.officer_login_name 
+password จาก officer.officer_login_password_md5(ให้ถอดรหัสก่อน)
+
+และให้เพิ่มการ login อีกทาง คือ 
+ถ้า login ด้วย bms session  
+โดยวิธีการอ่านจากไฟล์นี้ BMS-SESSION-SPECIFICATION.md แล้ว 
+ไม่ต้องใส่ username password อีก ให้เข้าโปรแกรมได้เลย
+
+
+
+
+
+เมื่อ login แล้ว ให้ เจอหน้าที่ 2
+หน้า index
+การพัฒนาระบบส่งออกข้อมูล Rehab PMR (Physical Medicine and Rehabilitation / เวชศาสตร์ฟื้นฟูและกายภาพบำบัด) สำหรับงานกายภาพบำบัดโดยเฉพาะ เพื่อให้เจ้าหน้าที่ทำงานง่าย ลดความซ้ำซ้อนจากการคีย์ข้อมูลใน HOSxP แล้วต้องไปกรอกซ้ำในระบบกองทุน (เช่น สปสช. / สิทธิบัตรทอง สำหรับกลุ่มผู้ป่วยระยะกลาง IMC - Intermediate Care หรือระบบเบิกจ่ายอื่น ๆ) ควรออกแบบให้เชื่อมโยงข้อมูลจาก HOSxP และจัดเตรียมไฟล์หรือส่งผ่าน API ได้อย่างครบถ้วน
+
+โครงสร้างฟังก์ชันหลักที่ควรมีในแอปพลิเคชันและรูปแบบการนำส่งข้อมูล มีรายละเอียดดังนี้ครับ
+
+1. รูปแบบการนำส่งข้อมูล (Data Submission Methods)
+ปัจจุบันหน่วยงานกายภาพบำบัดมักนำส่งข้อมูลเบิกจ่ายและรายงานผลฟื้นฟูสมรรถภาพผ่าน 2 ช่องทางหลัก แอปพลิเคชันจึงควรรองรับทั้ง 2 รูปแบบ:
+
+การส่งออกเป็นไฟล์มาตรฐาน (File Export - Excel / CSV / TXT / ZIP):
+
+รูปแบบไฟล์: สร้างไฟล์ Excel (.xlsx) หรือ CSV/Text ที่จัดเรียงคอลัมน์ตรงตาม Template ของระบบปลายทาง (เช่น ระบบเคลม สปสช. IMC / e-Claim หรือระบบรายงานตัวชี้วัดของเขตสุขภาพ/สสจ.) เพื่อให้นำไฟล์ไปอัปโหลด (Upload) ขึ้นเว็บพอร์ทัลได้ทันทีโดยไม่ต้องจัดหน้าใหม่
+
+การบีบอัดไฟล์: รองรับการรวมชุดข้อมูลและบีบอัดเป็น .zip พร้อมตั้งชื่อไฟล์ตามมาตรฐานรหัสหน่วยบริการ (เช่น Hcode_YYYYMMDD.zip)
+
+การส่งข้อมูลผ่าน API (Direct API Integration):
+
+เชื่อมต่อตรงกับระบบปลายทาง (เช่น API ของ สปสช. หรือ Financial Data Hub / MOPH Claim) เพื่อให้กดส่งจากหน้าจอแอปฯ และรับสถานะตอบกลับ (Success / Error / Reject Code) ได้แบบ Real-time
+
+2. ฟังก์ชันหลักที่ควรมีในแอปพลิเคชัน (Core Application Functions)
+A. ระบบดึงและคัดกรองข้อมูลผู้ป่วย (Patient Pull & Screening)
+Auto-Sync จาก HOSxP: ดึงรายการผู้รับบริการแผนกกายภาพบำบัด (ทั้ง OPD และ IPD) ตามช่วงวันที่ที่กำหนด หรือกรองตามกลุ่มสิทธิการรักษา (เช่น UCS, OFC, SSS)
+
+คัดกรองกลุ่มเป้าหมาย (Target Group Filter): แยกกลุ่มผู้ป่วยอัตโนมัติจากรหัส ICD-10 เช่น กลุ่ม IMC (Intermediate Care) ได้แก่ โรคหลอดเลือดสมอง (Stroke: I60-I69), บาดเจ็บที่สมอง (TBI: S06), บาดเจ็บที่ไขสันหลัง (SCI) และกระดูกสะโพกหัก (Hip Fracture) รวมถึงผู้พิการ (รหัสสิทธิ / ทะเบียนผู้พิการ)
+
+แจ้งเตือนเงื่อนไขเวลา (IMC Timeline Alert): นับถอยหลังระยะเวลาการฟื้นฟู 6 เดือน (Golden Period) นับจากวันจำหน่าย (D/C Date) เพื่อเตือนนักกายภาพฯ ว่าเคสไหนใกล้ครบกำหนดส่งเคลมหรือประเมินซ้ำ
+
+B. ระบบบันทึกและตรวจสอบข้อมูลทางคลินิก (Clinical & Assessment Module)
+แบบประเมินมาตรฐาน (Standard Assessment Forms):
+
+Barthel Index (ADL): หน้าจอให้คะแนน 10 หมวด พร้อมคำนวณคะแนนรวมอัตโนมัติ (0–20 คะแนน) และเปรียบเทียบผล แรกรับ (First) กับ ล่าสุด/จำหน่าย (Last/D/C) เพื่อให้เห็นพัฒนาการ (ADL Gain) ชัดเจน
+
+แบบประเมินเฉพาะทาง: เช่น Berg Balance Scale, Motor Power, หรือแบบประเมินความพิการตามเกณฑ์ สปสช.
+
+จับคู่รหัสหัตถการ (Procedure & ICD-10-TM Mapping):
+
+ดึงรายการหัตถการกายภาพบำบัดจาก HOSxP (เช่น รหัส 93.1x, 93.2x, 93.3x หรือรหัสกรมบัญชีกลาง/สปสช.) และช่วยแปลงเป็นรหัสมาตรฐานที่กองทุนกำหนด
+
+รองรับการบันทึกประเภทการให้บริการ เช่น บริการในหน่วยบริการ (Hospital-based) หรือ เยี่ยมบ้าน/ชุมชน (Home Visit / Community-based) ซึ่งมีอัตราเบิกจ่ายต่างกัน
+
+C. ระบบตรวจสอบความถูกต้องก่อนส่ง (Pre-Submission Validation)
+Data Completeness Check: ตรวจสอบช่องบังคับ (Mandatory Fields) ก่อนกดส่งออก เช่น เลข 13 หลัก, รหัสวินิจฉัยหลัก (PDx), วันที่เกิดเหตุ/วันจำหน่าย (D/C Date), คะแนน Barthel Index แรกรับ และเลขที่ใบประกอบวิชาชีพของนักกายภาพบำบัดผู้ให้บริการ
+
+Error Highlight: แสดงแถบสีแดงหรือรายการแจ้งเตือนเฉพาะเคสที่ข้อมูลไม่ครบ พร้อมปุ่มคลิกเข้าไปแก้ไขข้อมูลหรือแจ้งเตือนกลับไปยังห้องเวชระเบียน/แพทย์
+
+D. ระบบจัดการส่งออกและติดตามสถานะ (Export & Claim Tracking)
+Export History & Log: เก็บประวัติว่าไฟล์ชุดไหนถูกส่งออกไปแล้ว เมื่อไหร่ โดยใคร เพื่อป้องกันการส่งข้อมูลซ้ำซ้อน (Duplicate Claim)
+
+Re-Export / Edit Mode: กรณีถูกตีกลับ (Deny / Reject) สามารถดึงเฉพาะเคสที่มีปัญหาขึ้นมาแก้ไขและส่งออกซ้ำเฉพาะรายที่แก้ไขได้
+
+Dashboard สรุปยอด: แสดงจำนวนเคสที่ให้บริการทั้งหมด, เคสที่ผ่านเกณฑ์ส่งเบิก, เคสที่รอข้อมูลเพิ่มเติม และประมาณการยอดเงินชดเชยที่คาดว่าจะได้รับ
+
+โครงสร้างฟังก์ชันฉบับสมบูรณ์สำหรับพัฒนาแอปพลิเคชันส่งออกข้อมูล Rehab PMR (เชื่อมโยงกับฐานข้อมูล HOSxP ทั้ง MySQL/MariaDB และ PostgreSQL) ออกแบบให้ครอบคลุมตั้งแต่งานหน้างานของนักกายภาพบำบัด การตรวจสอบข้อมูล การส่งออก/ส่งข้อมูล ไปจนถึงการตั้งค่าระบบและติดตามผลเบิกจ่ายครับ
+
+1. โมดูลตั้งค่าระบบและข้อมูลพื้นฐาน (System & Master Data Setup)
+ตั้งค่าการเชื่อมต่อฐานข้อมูล HOSxP: กำหนด Host, Port, Database Name, User/Password และเลือกรูปแบบฐานข้อมูล (MySQL / MariaDB / PostgreSQL) พร้อมปุ่มทดสอบการเชื่อมต่อและสถานะ Latency
+
+ตั้งค่าหน่วยบริการและช่องทางนำส่ง: บันทึกรหัสสถานพยาบาล (Hcode 5 หลัก / 9 หลัก), ชื่อหน่วยบริการ, ข้อมูลผู้รับผิดชอบ/ผู้ลงนาม และตั้งค่า Endpoint / Token / Credentials สำหรับการส่งข้อมูล (หากมี API) หรือโฟลเดอร์ปลายทางสำหรับไฟล์ส่งออก
+
+ตารางจับคู่รหัสมาตรฐาน (Code Mapping):
+
+จับคู่รหัสหัตถการกายภาพบำบัดใน HOSxP กับรหัสเบิกจ่าย/รหัสรายงาน (เช่น รหัสหัตถการ, รหัสค่าบริการกายภาพ/ฟื้นฟู, รหัสประเภทการเยี่ยมบ้าน/หน่วยบริการ)
+
+กำหนดกลุ่มรหัส ICD-10 เป้าหมาย เช่น กลุ่ม IMC (Stroke, TBI, SCI, Hip Fracture) และกลุ่มผู้พิการ/ผู้สูงอายุ
+
+ตารางอัตราชดเชยและเกณฑ์เงื่อนไข (Tariff & Rule Config): ตั้งค่าเกณฑ์เบิกจ่ายแยกตามประเภทบริการ สิทธิการรักษา และระยะเวลาการฟื้นฟู (เช่น กรอบระยะเวลา 6 เดือนนับจากวันจำหน่ายผู้ป่วยใน) เพื่อใช้คำนวณประมาณการยอดเบิกและเตือนเงื่อนไข
+
+2. โมดูลดึงและคัดกรองข้อมูลผู้ป่วย (Patient Import & Screening)
+ดึงข้อมูลจาก HOSxP (Sync / Query): เลือกดึงข้อมูลตามช่วงวันที่รับบริการหรือช่วงวันจำหน่าย (D/C Date) กรองตามแผนกกายภาพบำบัด ประเภทผู้ป่วย (OPD / IPD / Home Visit) และกลุ่มสิทธิการรักษา
+
+คัดกรองกลุ่มเป้าหมายอัตโนมัติ: แยกกลุ่มเคส IMC, เคสทั่วไป, เคสผู้พิการ และแสดงสถานะว่าเคสใดเข้าเกณฑ์การส่งออกหรือเข้าเกณฑ์เบิกจ่าย
+
+ตรวจสอบกรอบเวลาและโควตา: แสดงจำนวนครั้งที่รับบริการสะสม, จำนวนวันที่เหลือในกรอบระยะเวลาฟื้นฟู และแจ้งเตือนเคสที่ครบกำหนดประเมินซ้ำหรือใกล้พ้นเงื่อนไข
+
+ผูกข้อมูลผู้ให้บริการ: ดึงรายชื่อนักกายภาพบำบัดผู้ทำหัตถการจาก HOSxP พร้อมตรวจสอบเลขที่ใบประกอบวิชาชีพวิชาชีพกายภาพบำบัด
+
+3. โมดูลบันทึกและจัดการข้อมูลทางคลินิก (Clinical & Assessment Management)
+แบบประเมินสมรรถภาพและพัฒนาการ:
+
+บันทึกและคำนวณคะแนน Barthel Index (ADL) อัตโนมัติ แยกตามช่วงเวลา (แรกรับ / ระหว่างฟื้นฟู / จำหน่าย / ล่าสุด) และคำนวณผลต่างคะแนน (ADL Gain)
+
+รองรับการดึงค่าที่บันทึกไว้ใน HOSxP มาแสดงอัตโนมัติ และให้แก้ไข/เพิ่มเติมเฉพาะจุดที่ยังขาดในแอปฯ ได้โดยไม่ต้องกลับไปเปิดหลายหน้าจอ
+
+บันทึกข้อมูลการให้บริการและหัตถการ: แสดงรายการหัตถการ วันที่ให้บริการ สถานที่ให้บริการ (ในโรงพยาบาล / เยี่ยมบ้าน / ชุมชน) และรายละเอียดการติดตามผล
+
+แนบ/เชื่อมโยงเอกสารประกอบ (ถ้ามี): บันทึกหมายเหตุทางคลินิกหรือสถานะความพร้อมของเอกสารประกอบการเบิกจ่าย/ตรวจประเมิน
+
+4. โมดูลตรวจสอบความถูกต้องก่อนส่ง (Pre-Export Validation Engine)
+ตรวจความครบถ้วนของฟิลด์บังคับ (Mandatory Field Check): ตรวจสอบข้อมูลสำคัญรายเคส เช่น เลขประจำตัวประชาชน 13 หลัก, HN/AN, วันที่เกิดเหตุ/วันที่รับไว้/วันที่จำหน่าย, รหัสวินิจฉัยหลัก (PDx) และรหัสวินิจฉัยร่วม, คะแนนประเมินตั้งต้น, รหัสหัตถการ และเลขใบประกอบวิชาชีพผู้ให้บริการ
+
+ตรวจตรรกะและความสอดคล้องของข้อมูล (Business & Logic Rules): เช่น วันที่ทำหัตถการต้องไม่ก่อนวันเกิดหรือหลังวันส่งออก, คะแนนประเมินอยู่ในช่วงที่ถูกต้อง, รหัสหัตถการสอดคล้องกับกลุ่มผู้ป่วยหรือประเภทบริการ
+
+แยกกลุ่มสถานะชัดเจน: แบ่งเคสเป็น พร้อมส่งออก (Valid), มีข้อควรระวัง (Warning) และ ไม่ผ่านเกณฑ์/ต้องแก้ไข (Error) พร้อมระบุสาเหตุรายฟิลด์และปุ่มกระโดดไปยังเคสนั้นทันที
+
+5. โมดูลส่งออกและนำส่งข้อมูล (Export & Submission Module)
+ส่งออกไฟล์ตามรูปแบบที่ต้องการ: สร้างไฟล์ Excel (.xlsx), CSV, Text หรือแพ็กไฟล์ .zip ตามโครงสร้างคอลัมน์และรูปแบบชื่อไฟล์ที่กำหนด โดยเลือกส่งออกได้ทั้งแบบยกชุดตามรอบ และแบบเลือกเฉพาะบางเคส
+
+ส่งข้อมูลตรงผ่าน API (เมื่อเชื่อมต่อระบบปลายทาง): ส่งข้อมูลตามรอบหรือรายชุด พร้อมแสดงความคืบหน้าและรับผลลัพธ์การตอบกลับจากระบบปลายทางทันที
+
+ป้องกันการส่งซ้ำ (Duplicate Guard): แจ้งเตือนหากเคสหรือรอบข้อมูลนั้นเคยถูกส่งออก/นำส่งไปแล้ว เว้นแต่ผู้ใช้เลือกโหมดส่งซ้ำหรือแก้ไขหลังถูกตีกลับ
+
+6. โมดูลติดตามสถานะ แก้ไขเคสถูกตีกลับ และรายงาน (Tracking, Re-Submission & Reporting)
+ประวัติการนำส่ง (Submission & Export Log): บันทึกวันเวลาที่ส่งออก/ส่งข้อมูล ผู้ดำเนินการ จำนวนเคสที่ส่ง ไฟล์ที่สร้าง และผลลัพธ์การนำส่งย้อนหลังทั้งหมด
+
+จัดการเคสถูกปฏิเสธ/ตีกลับ (Reject / Deny Resolution): นำเข้าหรือบันทึกผลตอบกลับที่ถูกตีกลับ แยกเคสที่มีปัญหาออกมาให้แก้ไขเฉพาะจุด แล้วสร้างชุดข้อมูลสำหรับส่งซ้ำ (Re-export / Re-submit) ได้ทันที
+
+แดชบอร์ดและรายงานสรุป: สรุปจำนวนเคสแยกตามกลุ่ม/สิทธิ/หน่วยบริการ สัดส่วนเคสผ่านเกณฑ์ vs ตก validation อัตราการฟื้นตัว/คะแนนประเมิน และประมาณการยอดเบิกชดเชย พร้อมส่งออกรายงานสรุปผู้บริหาร
+
+7. โมดูลความปลอดภัยและการจัดการผู้ใช้ (Security, Roles & Audit Log)
+สิทธิ์ผู้ใช้งาน (Role-Based Access Control): แยกสิทธิ์ เช่น นักกายภาพบำบัด (ดู/บันทึก/ตรวจเคสของตน), หัวหน้างาน/ผู้รับผิดชอบเคลม (ตรวจสอบภาพรวม/กดส่งออก/จัดการเคสตีกลับ) และผู้ดูแลระบบ (ตั้งค่าเชื่อมต่อ/Mapping/สิทธิ์)
+
+บันทึกประวัติการใช้งาน (Audit Trail): เก็บ Log การเข้าใช้งาน การดึงข้อมูล การแก้ไขข้อมูล การส่งออกไฟล์ และการส่งข้อมูล เพื่อตรวจสอบย้อนหลังและคุ้มครองข้อมูลส่วนบุคคล/ข้อมูลสุขภาพ
+
+การออกแบบฐานข้อมูลสำหรับแอปส่งออก Rehab PMR แนะนำให้แยกฐานข้อมูลของแอปฯ ออกต่างหาก (เช่น บน PostgreSQL หรือ MariaDB/MySQL) เพื่อไม่ให้กระทบตารางหลักของ HOSxP และเก็บสถานะการตรวจสอบความถูกต้อง ประวัติการส่งออก รวมถึงผลตอบกลับการเคลมได้อย่างอิสระ ส่วนการดึงข้อมูลจาก HOSxP ให้ใช้ query แบบ read-only ตามโครงสร้างตารางกายภาพบำบัด/หัตถการ/วินิจฉัยของ HOSxP
+
+1. โครงสร้างตารางฐานข้อมูลของแอปส่งออก Rehab PMR
+แบ่งโครงสร้างออกเป็น 6 ตารางหลัก เพื่อให้ครอบคลุมตั้งแต่การตั้งค่า ไปจนถึงการตรวจ validation และติดตามเคสส่งซ้ำ:
+
+SQL
+-- 1. ตารางตั้งค่าการเชื่อมต่อและข้อมูลหน่วยบริการ
+CREATE TABLE pmr_config (
+    id SERIAL PRIMARY KEY,
+    hcode VARCHAR(9) NOT NULL,
+    hospital_name VARCHAR(255) NOT NULL,
+    his_db_type VARCHAR(20) NOT NULL DEFAULT 'postgresql', -- postgresql | mysql | mariadb
+    his_host VARCHAR(255) NOT NULL,
+    his_port INT NOT NULL DEFAULT 5432,
+    his_dbname VARCHAR(100) NOT NULL,
+    his_user VARCHAR(100) NOT NULL,
+    his_password_enc TEXT NOT NULL,
+    export_mode VARCHAR(20) NOT NULL DEFAULT 'file', -- file | api | both
+    output_dir TEXT,
+    api_endpoint TEXT,
+    api_token_enc TEXT,
+    imc_window_days INT NOT NULL DEFAULT 180, -- กรอบเวลาฟื้นฟู IMC (เช่น 6 เดือน ~ 180 วัน)
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 2. ตารางจับคู่รหัสหัตถการ กลุ่มเป้าหมาย และอัตราชดเชย
+CREATE TABLE pmr_code_mapping (
+    id SERIAL PRIMARY KEY,
+    his_proc_code VARCHAR(30) NOT NULL,
+    his_proc_name VARCHAR(255),
+    pmr_code VARCHAR(30) NOT NULL,
+    pmr_name VARCHAR(255),
+    target_group VARCHAR(30) NOT NULL DEFAULT 'GENERAL', -- IMC_STROKE | IMC_TBI | IMC_SCI | IMC_HIP | DISABILITY | GENERAL
+    service_setting VARCHAR(20) NOT NULL DEFAULT 'OPD', -- OPD | IPD | HOME_VISIT
+    tariff_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    UNIQUE (his_proc_code, service_setting)
+);
+
+-- 3. ตารางเคสผู้รับบริการและข้อมูลทางคลินิกที่ดึง/เพิ่มเติมในแอป
+CREATE TABLE pmr_case (
+    id BIGSERIAL PRIMARY KEY,
+    hn VARCHAR(25) NOT NULL,
+    an VARCHAR(25),
+    vn VARCHAR(25),
+    cid VARCHAR(13),
+    patient_name VARCHAR(255),
+    visit_type VARCHAR(10) NOT NULL, -- OPD | IPD
+    service_date DATE NOT NULL,
+    admit_date DATE,
+    discharge_date DATE,
+    imc_deadline_date DATE, -- คำนวณจาก discharge_date + imc_window_days
+    pdx_code VARCHAR(20),
+    all_diag_codes TEXT,
+    target_group VARCHAR(30) NOT NULL DEFAULT 'GENERAL',
+    service_setting VARCHAR(20) NOT NULL DEFAULT 'OPD',
+    his_proc_code VARCHAR(30),
+    pmr_code VARCHAR(30),
+    provider_name VARCHAR(255),
+    provider_license VARCHAR(30),
+    barthel_initial INT, -- คะแนนแรกรับ (0-20)
+    barthel_current INT, -- คะแนนล่าสุด/จำหน่าย (0-20)
+    barthel_gain INT, -- ผลต่างคะแนน (barthel_current - barthel_initial)
+    estimated_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    validation_status VARCHAR(20) NOT NULL DEFAULT 'PENDING', -- VALID | WARNING | ERROR | PENDING
+    validation_messages JSONB, -- เก็บรายการฟิลด์ที่ขาดหรือผิดเงื่อนไข
+    claim_status VARCHAR(25) NOT NULL DEFAULT 'DRAFT', -- DRAFT | READY | EXPORTED | REJECTED | ACCEPTED
+    last_exported_at TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (visit_type, hn, COALESCE(an, ''), COALESCE(vn, ''), service_date, his_proc_code)
+);
+
+CREATE INDEX idx_pmr_case_status ON pmr_case (validation_status, claim_status, service_date);
+CREATE INDEX idx_pmr_case_cid ON pmr_case (cid);
+
+-- 4. ตารางประวัติการส่งออกไฟล์ / ส่ง API แต่ละรอบ
+CREATE TABLE pmr_submission_batch (
+    id BIGSERIAL PRIMARY KEY,
+    batch_code VARCHAR(50) NOT NULL UNIQUE,
+    submission_channel VARCHAR(20) NOT NULL, -- FILE_XLSX | FILE_CSV | FILE_ZIP | API
+    file_name VARCHAR(255),
+    file_path TEXT,
+    total_cases INT NOT NULL DEFAULT 0,
+    valid_cases INT NOT NULL DEFAULT 0,
+    total_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    api_response_code VARCHAR(50),
+    api_response_body TEXT,
+    submitted_by VARCHAR(100) NOT NULL,
+    submitted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 5. ตารางเชื่อมเคสกับรอบการส่งออกและผลตอบกลับรายเคส
+CREATE TABLE pmr_submission_item (
+    id BIGSERIAL PRIMARY KEY,
+    batch_id BIGINT NOT NULL REFERENCES pmr_submission_batch(id) ON DELETE CASCADE,
+    case_id BIGINT NOT NULL REFERENCES pmr_case(id),
+    item_status VARCHAR(25) NOT NULL DEFAULT 'EXPORTED', -- EXPORTED | ACCEPTED | REJECTED | RESUBMITTED
+    reject_code VARCHAR(50),
+    reject_reason TEXT,
+    resolved_at TIMESTAMP,
+    UNIQUE (batch_id, case_id)
+);
+
+-- 6. ตารางบันทึกการเข้าใช้งานและแก้ไขข้อมูล (Audit Trail)
+CREATE TABLE pmr_audit_log (
+    id BIGSERIAL PRIMARY KEY,
+    actor_username VARCHAR(100) NOT NULL,
+    actor_role VARCHAR(30) NOT NULL,
+    action_type VARCHAR(50) NOT NULL, -- SYNC_HIS | EDIT_CASE | VALIDATE | EXPORT | RESUBMIT | CONFIG_CHANGE
+    target_table VARCHAR(50),
+    target_id VARCHAR(100),
+    detail_json JSONB,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+2. ตัวอย่าง SQL สำหรับดึงข้อมูลกายภาพบำบัดจาก HOSxP
+โครงสร้างตารางของ HOSxP ในแต่ละเวอร์ชัน (เช่น V3, V4, XE) หรือการปรับแต่งของแต่ละโรงพยาบาลอาจมีชื่อคอลัมน์หรือตารางเสริมของแผนกกายภาพบำบัดต่างกันเล็กน้อย แนะนำให้ใช้ SELECT อ่านข้อมูลอย่างเดียวและปรับชื่อตาราง/รหัสแผนก (clinic / department) ให้ตรงกับฐานข้อมูลจริงของโรงพยาบาล
+
+ตัวอย่าง A: ดึงข้อมูลผู้ป่วยนอก (OPD) แผนกกายภาพบำบัด (PostgreSQL / MariaDB)
+SQL
+SELECT
+    'OPD' AS visit_type,
+    v.hn,
+    NULL::VARCHAR AS an,
+    v.vn,
+    pt.cid,
+    CONCAT(pt.pname, pt.fname, ' ', pt.lname) AS patient_name,
+    ov.vstdate AS service_date,
+    NULL::DATE AS admit_date,
+    NULL::DATE AS discharge_date,
+    v.pdx AS pdx_code,
+    v.dx0, v.dx1, v.dx2, v.dx3, v.dx4, v.dx5,
+    op.icd10 AS his_proc_code,
+    doc.name AS provider_name,
+    doc.licenseno AS provider_license
+FROM ovst ov
+JOIN vn_stat v ON v.vn = ov.vn
+JOIN patient pt ON pt.hn = ov.hn
+LEFT JOIN ovstdiag op ON op.vn = ov.vn
+LEFT JOIN doctor doc ON doc.code = ov.doctor
+WHERE ov.vstdate BETWEEN '2026-12-01' AND '2026-12-11'
+  AND ov.main_dep = '018' -- ปรับเป็นรหัสแผนกกายภาพบำบัดของโรงพยาบาล
+  AND (
+      v.pdx ~ '^(I6[0-9]|S06|G82|S72)' -- ตัวอย่างกลุ่ม IMC / วินิจฉัยที่เกี่ยวข้อง
+      OR op.icd10 LIKE '93.%'
+  );
+ตัวอย่าง B: ดึงข้อมูลผู้ป่วยใน (IPD) ที่จำหน่ายแล้วเพื่อคัดกรองกลุ่มฟื้นฟู/IMC
+SQL
+SELECT
+    'IPD' AS visit_type,
+    ipt.hn,
+    ipt.an,
+    ipt.vn,
+    pt.cid,
+    CONCAT(pt.pname, pt.fname, ' ', pt.lname) AS patient_name,
+    ipt.dchdate AS service_date,
+    ipt.regdate AS admit_date,
+    ipt.dchdate AS discharge_date,
+    a.pdx AS pdx_code,
+    a.dx0, a.dx1, a.dx2, a.dx3, a.dx4, a.dx5,
+    i9.icd9 AS his_proc_code,
+    doc.name AS provider_name,
+    doc.licenseno AS provider_license
+FROM ipt
+JOIN an_stat a ON a.an = ipt.an
+JOIN patient pt ON pt.hn = ipt.hn
+LEFT JOIN iptoprt i9 ON i9.an = ipt.an
+LEFT JOIN doctor doc ON doc.code = ipt.dch_doctor
+WHERE ipt.dchdate BETWEEN '2026-12-01' AND '2026-12-11'
+  AND a.pdx ~ '^(I6[0-9]|S06|G82|S72)';
+ข้อควรระวังเมื่อนำไปใช้งานจริง: ตรวจสอบตารางเฉพาะทางกายภาพบำบัดหรือตารางแบบประเมิน ADL/Barthel Index ในฐานข้อมูล HOSxP ของโรงพยาบาลเพิ่มเติม หากโรงพยาบาลมีการเก็บค่าคะแนนประเมินหรือรายการหัตถการกายภาพแยกไว้ในตารางเฉพาะของแผนกหรือตารางค่าใช้จ่าย (opitemrece / ipt_order_no) ให้ LEFT JOIN เพิ่มเติมและทดสอบความเร็วด้วย EXPLAIN ANALYZE ก่อนดึงข้อมูลช่วงยาว
+
+การออกแบบหน้าจอ (UI/UX Layout) สำหรับแอปส่งออก Rehab PMR ควรยึดหลัก ดึงอัตโนมัติ-กรองเฉพาะเคสมีปัญหา-แก้จุดเดียวจบ เพื่อให้นักกายภาพบำบัดและเจ้าหน้าที่เคลมทำงานบนหน้าจอหลักได้เกือบทั้งหมดโดยไม่ต้องเปิดสลับหลายหน้าต่าง
+
+โครงสร้างหน้าจอที่แนะนำแบ่งออกเป็น 4 หน้าจอหลัก โดยเน้นหน้าจอทำงานหลักแบบ Master-Detail Split View เพื่อให้เห็นทั้งรายการเคสและรายละเอียดที่ต้องเติมพร้อมกันครับ
+
+1. โครงสร้างการนำทางหลัก (Global Navigation & Header)
+แถบด้านซ้าย (Left Sidebar) ขนาดกะทัดรัด (พับเก็บได้) ประกอบด้วย 4 เมนูหลักเรียงตามลำดับขั้นตอนการทำงานจริง:
+
+คิวงานส่งออก (Export Queue) — หน้าทำงานหลักสำหรับดึงข้อมูล ตรวจสอบ และกดส่งออก
+
+ติดตามผลและแก้ไขเคสตีกลับ (Tracking & Rejections) — ประวัติการส่งออกแต่ละรอบ และรายการที่ถูกตีกลับ
+
+รายงานและแดชบอร์ด (Dashboard & Reports) — สรุปยอดเคส คะแนนพัฒนาการ ADL และประมาณการยอดเบิก
+
+ตั้งค่าระบบและจับคู่รหัส (Settings & Mapping) — เชื่อมต่อ HOSxP จับคู่รหัสหัตถการ และตั้งค่าเกณฑ์
+
+แถบด้านบน (Top Bar) แสดง รหัสและชื่อโรงพยาบาล, สถานะการเชื่อมต่อ HOSxP (จุดสีเขียว/แดงพร้อมเวลา Sync ล่าสุด) และ ชื่อผู้ใช้งาน/สิทธิ์
+
+2. หน้าจอที่ 1: คิวงานส่งออก (Export Queue — Master-Detail Split View)
+หน้าจอนี้ถูกออกแบบให้ทำงาน 80% ของทั้งระบบจบในหน้าเดียว โดยแบ่งพื้นที่เป็น 3 ส่วนแนวนอน และ 2 คอลัมน์หลัก:
+
+ส่วนบน: แถบควบคุมและตัวกรอง (Action & Filter Toolbar)
+แถวบน (Primary Actions):
+
+ตัวเลือกช่วงวันที่รับบริการ / วันจำหน่าย (Date Range Picker) + ประเภทผู้ป่วย (ทั้งหมด | OPD | IPD | เยี่ยมบ้าน)
+
+ปุ่มหลักขนาดใหญ่ด้านขวา: ดึงข้อมูลจาก HOSxP (Sync) (สีน้ำเงิน) และ ส่งออกชุดข้อมูลที่ผ่านเกณฑ์ (Export Valid) (สีเขียว พร้อมแสดงจำนวนเคสที่จะส่งบนปุ่ม เช่น ส่งออก (42 เคส))
+
+แถวสรุปสถานะแบบคลิกกรองได้ (Status Filter Pills):
+
+ทั้งหมด (50) | พร้อมส่ง (42 - เขียว) | ควรตรวจสอบ (3 - เหลือง) | ข้อมูลไม่ครบ (5 - แดง) | ส่งออกแล้ว (120 - เทา)
+
+ช่องค้นหาด่วน (Search Box) พิมพ์ HN, AN, เลข 13 หลัก หรือชื่อ-สกุล และตัวกรองกลุ่มเป้าหมาย (IMC Stroke, IMC TBI, IMC SCI, IMC Hip, ผู้พิการ)
+
+ส่วนซ้าย (60% ของความกว้าง): ตารางรายการผู้รับบริการ (Master Case List)
+แสดงเฉพาะคอลัมน์สำคัญเพื่อไม่ให้รกสายตา:
+
+Checkbox (ติ๊กเลือกส่งออกเฉพาะราย — ระบบติ๊กให้อัตโนมัติเฉพาะรายการที่สถานะ "พร้อมส่ง")
+
+สถานะ Validation (ไอคอนสีเขียว / เหลือง / แดง)
+
+HN / ชื่อ-สกุล / ประเภท (OPD/IPD)
+
+กลุ่มเป้าหมาย & วันที่เหลือ IMC (เช่น IMC Stroke • เหลือ 45 วัน แสดงป้ายสีส้มหากเหลือน้อยกว่า 30 วัน)
+
+คะแนน Barthel (แรกรับ → ล่าสุด) (เช่น 8 → 14 (+6) หรือขึ้นตัวแดง ขาดคะแนน หากยังไม่มี)
+
+รหัสหัตถการ PMR & ยอดประมาณการ
+
+ส่วนขวา (40% ของความกว้าง): แผงตรวจสอบและเติมข้อมูลด่วน (Quick Edit & Validation Drawer)
+เมื่อคลิกเลือกแถวใดในตารางด้านซ้าย แผงด้านขวาจะอัปเดตทันทีโดยไม่ต้องเปิดหน้าต่างใหม่:
+
+การ์ดแจ้งเตือนจุดที่ต้องแก้ไข (Validation Alert Box): แสดงด้านบนสุดด้วยพื้นหลังสีแดงอ่อน/เหลืองอ่อน ระบุชัดเจนว่าขาดอะไร เช่น "ยังไม่ได้ระบุคะแนน Barthel Index แรกรับ" หรือ "ไม่พบเลขใบประกอบวิชาชีพผู้ให้บริการ"
+
+ข้อมูลจาก HOSxP (Read-Only Summary): แสดงข้อมูลอ้างอิงที่ดึงมาแล้ว (เลข 13 หลัก, PDx, วันที่จำหน่าย, ชื่อผู้ให้บริการ) เพื่อตรวจเทียบโดยไม่ต้องสลับไปเปิด HOSxP
+
+ฟอร์มเติมข้อมูลส่วนที่ขาด (Smart Input Form):
+
+แบบประเมิน Barthel Index แบบคลิกเร็ว: แสดง 10 หัวข้อเป็นปุ่มตัวเลือกคะแนน (0, 1, 2, 3) คลิกเลือกแล้วรวมคะแนนให้อัตโนมัติ พร้อมปุ่ม "คัดลอกค่าจากครั้งก่อน" เพื่อลดเวลาคีย์ในเคสติดตามผล
+
+การจับคู่รหัสหัตถการ & สถานที่บริการ: Dropdown เลือกรหัส PMR (ระบบเลือกค่าเริ่มต้นจากตาราง Mapping ให้แล้ว แก้ไขเฉพาะกรณีพิเศษ)
+
+ปุ่มบันทึกด้านล่างแผง: ปุ่ม บันทึกและไปเคสถัดไป (Save & Next) เพื่อให้นักกายภาพฯ ไล่แก้เคสสีแดงต่อเนื่องได้ทันทีโดยไม่ต้องใช้เมาส์คลิกเปลี่ยนแถว
+
+3. หน้าจอที่ 2: ติดตามผลและแก้ไขเคสตีกลับ (Tracking & Rejections)
+แบ่งเป็น 2 แท็บย่อย เพื่อให้ฝ่ายเคลมและหัวหน้างานติดตามได้ง่าย:
+
+แท็บ 1: ประวัติรอบการส่งออก (Submission Batches)
+
+ตารางแสดงรหัสรอบส่ง (Batch ID), วันเวลาที่ส่ง, ช่องทาง (Excel, CSV, ZIP, API), จำนวนเคสทั้งหมด, ยอดเงินรวม และปุ่ม ดาวน์โหลดไฟล์ซ้ำ หรือ อัปโหลดไฟล์ผลตอบกลับ (Import Response)
+
+แท็บ 2: รายการถูกตีกลับที่ต้องแก้ไข (Rejected Cases Action List)
+
+รวมเฉพาะเคสที่ถูกปฏิเสธจากทุกรอบ แสดง รหัสและสาเหตุการตีกลับ (Reject Reason) คู่กับปุ่ม แก้ไขและจัดเข้าคิวส่งซ้ำ (Fix & Re-queue) ซึ่งจะเปิดแผงแก้ไขทางด้านขวาแบบเดียวกับหน้าจอหลัก
+
+4. หน้าจอที่ 3: รายงานและแดชบอร์ด (Dashboard & Reports)
+ออกแบบเป็น 4 การ์ดสรุปด้านบน (KPI Cards) ตามด้วย 2 กราฟ/ตารางหลัก:
+
+KPI Cards: จำนวนเคสกายภาพทั้งหมดในรอบ, อัตราความพร้อมส่งออก (%), จำนวนเคส IMC ที่ใกล้ครบกำหนด 6 เดือน, ประมาณการยอดเบิกชดเชยสะสม
+
+ส่วนล่าง: กราฟเปรียบเทียบพัฒนาการคะแนน Barthel Index (แรกรับ vs ปัจจุบัน) แยกตามกลุ่มโรค IMC และตารางสรุปผลงานแยกตามนักกายภาพบำบัด/หน่วยบริการ พร้อมปุ่มส่งออกรายงาน Excel/PDF
+
+5. หน้าจอที่ 4: ตั้งค่าระบบและจับคู่รหัส (Settings & Mapping)
+จัดกลุ่มเป็น 3 แท็บ สำหรับผู้ดูแลระบบ (IT / Admin):
+
+แท็บ 1: เชื่อมต่อฐานข้อมูล HOSxP — ฟอร์มกรอก Host/Port/DB/User/Password, เลือกชนิดฐานข้อมูล (PostgreSQL / MariaDB / MySQL), กำหนดรหัสแผนกกายภาพบำบัด (main_dep / clinic) และปุ่ม ทดสอบการเชื่อมต่อ
+
+แท็บ 2: จับคู่รหัสหัตถการและอัตราชดเชย (Code & Tariff Mapping) — ตารางจับคู่รหัส HOSxP กับรหัส PMR, กลุ่มเป้าหมาย และยอดชดเชย รองรับการนำเข้า/ส่งออกตาราง Mapping เป็น Excel
+
+แท็บ 3: ช่องทางนำส่งและสิทธิ์ผู้ใช้งาน — ตั้งค่าโฟลเดอร์ส่งออก/API Endpoint และกำหนดสิทธิ์รายบุคคล (นักกายภาพบำบัด, เจ้าหน้าที่เคลม, ผู้ดูแลระบบ)
+
+เทคนิค UX ที่ช่วยลดขั้นตอนการคีย์ซ้ำได้มากที่สุด
+Smart Default & Auto-Fill: ดึงข้อมูลวินิจฉัย, เลขใบประกอบวิชาชีพ และค่าประเมินที่มีอยู่แล้วใน HOSxP มาเติมให้ก่อนเสมอ เปิดให้กรอกเฉพาะช่องที่ยังว่าง
+
+Filter เฉพาะเคสมีปัญหา (Management by Exception): ค่าเริ่มต้นเมื่อ Sync เสร็จ สามารถกดดูเฉพาะแท็บ ข้อมูลไม่ครบ (แดง) เพื่อจัดการให้เสร็จภายในไม่กี่นาที แล้วกดส่งออกยกชุดได้ทันที
+
+Keyboard Shortcut & Save-Next Flow: รองรับการกดคีย์ลัดหรือปุ่ม บันทึกและไปเคสถัดไป เพื่อเลื่อนลงไปยังเคสถัดไปที่ยังติด Error อัตโนมัติ

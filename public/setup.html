@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตั้งค่าการเชื่อมต่อ · Rehab PMR</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/theme.css">
+<style>
+  .stage { min-height: 100vh; display: grid; place-items: center; padding: 30px 18px; }
+  .panel { width: 100%; max-width: 680px; background: rgba(255,255,255,.92); border: 1px solid #fff; border-radius: var(--r-xl); box-shadow: var(--sh-3); overflow: hidden; }
+  .head { display: flex; align-items: center; gap: 14px; padding: 20px 28px; background: linear-gradient(135deg, var(--g-100), #e4f5ef); border-bottom: 1px solid var(--line); }
+  .head .ic { width: 46px; height: 46px; border-radius: 15px; display: grid; place-items: center; font-size: 22px; background: rgba(255,255,255,.85); box-shadow: var(--sh-1); }
+  .head h2 { font-size: 18px; } .head p { margin: 2px 0 0; font-size: 13px; color: var(--ink-soft); }
+  .body { padding: 22px 28px; }
+  .foot { display: flex; gap: 10px; flex-wrap: wrap; justify-content: space-between; padding: 16px 28px; border-top: 1px solid var(--line); background: var(--surface-2); }
+  .sec { font-size: 12.5px; font-weight: 700; letter-spacing: .04em; color: var(--g-600); margin: 20px 0 12px; display: flex; align-items: center; gap: 8px; }
+  .sec:first-child { margin-top: 0; }
+  .sec::after { content: ''; flex: 1; height: 1px; background: var(--g-150); }
+  .token-row { display: flex; gap: 8px; }
+  .token-row .input { font-family: Consolas, monospace; letter-spacing: .06em; font-weight: 700; color: var(--g-700); }
+</style>
+</head>
+<body class="bg-soft">
+<div id="toasts"></div>
+<div class="stage">
+  <div class="panel fade">
+    <div class="head">
+      <div class="ic">⚙️</div>
+      <div><h2>ตั้งค่าการเชื่อมต่อฐานข้อมูล HOSxP</h2><p>ค่าที่บันทึกจะถูกจำไว้ (รหัสผ่านเข้ารหัสก่อนเก็บ)</p></div>
+    </div>
+    <div class="body">
+      <div class="sec">ชนิดฐานข้อมูล</div>
+      <div class="seg">
+        <label><input type="radio" name="drv" id="drvMysql" value="mysql" checked><span>🐬 MySQL / MariaDB</span></label>
+        <label><input type="radio" name="drv" id="drvPg" value="postgres"><span>🐘 PostgreSQL</span></label>
+      </div>
+
+      <div class="sec">ข้อมูลการเชื่อมต่อ</div>
+      <div class="grid2">
+        <label class="field"><span>IP Server</span><input id="host" class="input" placeholder="เช่น 192.168.1.10"></label>
+        <label class="field"><span>Port</span><input id="port" class="input" type="number" value="3306"></label>
+      </div>
+      <label class="field"><span>Database</span><input id="database" class="input" placeholder="เช่น hos"></label>
+      <div class="grid2">
+        <label class="field"><span>Username</span><input id="dbuser" class="input" autocomplete="off"></label>
+        <label class="field"><span>Password</span><input id="dbpass" class="input" type="password" autocomplete="new-password"></label>
+      </div>
+
+      <div class="sec">Token ของสถานพยาบาล (ใช้เข้ารหัสและยืนยันการเรียก API)</div>
+      <div class="grid2">
+        <label class="field"><span>รหัสสถานพยาบาล (5 หรือ 9 หลัก)</span><input id="hospCode" class="input" maxlength="9" placeholder="เช่น 10669"></label>
+        <label class="field"><span>Token</span>
+          <div class="token-row"><input id="token" class="input" readonly placeholder="กดสร้าง Token"><button id="btnGen" class="btn" type="button">🎲 สร้าง</button></div>
+        </label>
+      </div>
+      <div class="small muted">Token = รหัสสถานพยาบาล + รหัสสุ่ม 10 หลัก · ผู้ที่คัดลอก URL ไปเรียกจาก Postman ต้องแนบ header <span class="mono">X-API-Token</span> ที่ถูกต้องจึงจะได้ข้อมูล และข้อมูลที่ตอบกลับยังถูกเข้ารหัสด้วย Token นี้</div>
+
+      <div id="testResult" class="hidden" style="margin-top:16px"></div>
+    </div>
+    <div class="foot">
+      <a href="/" class="btn">← กลับหน้าเข้าสู่ระบบ</a>
+      <div class="row">
+        <button id="btnTest" class="btn btn-blue" type="button">🔌 ทดสอบการเชื่อมต่อ</button>
+        <button id="btnSave" class="btn btn-primary" type="button">💾 บันทึกข้อมูลเชื่อมต่อ</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>window.__BOOT = "__BOOT__";</script>
+<script src="/js/crypto.js"></script>
+<script src="/js/api.js"></script>
+<script src="/js/ui.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = UI.$;
+  function form() {
+    return { driver: $('#drvPg').checked ? 'postgres' : 'mysql', host: $('#host').value.trim(), port: $('#port').value,
+      database: $('#database').value.trim(), username: $('#dbuser').value.trim(), password: $('#dbpass').value,
+      hospCode: $('#hospCode').value.trim(), token: $('#token').value.trim() };
+  }
+  function onDrv() {
+    var p = $('#port');
+    if (!p.value || p.value === '3306' || p.value === '5432') p.value = $('#drvPg').checked ? 5432 : 3306;
+  }
+  $('#drvMysql').addEventListener('change', onDrv);
+  $('#drvPg').addEventListener('change', onDrv);
+
+  API.call('settings.get', {}).then(function (r) {
+    var c = r.config;
+    (c.driver === 'postgres' ? $('#drvPg') : $('#drvMysql')).checked = true;
+    $('#host').value = c.host || ''; $('#port').value = c.port || 3306; $('#database').value = c.database || '';
+    $('#dbuser').value = c.username || ''; $('#dbpass').value = c.password || '';
+    $('#hospCode').value = c.hospCode || ''; $('#token').value = c.token || '';
+  }).catch(function (e) { UI.toast('โหลดค่าเดิมไม่สำเร็จ', e.message, 'warn'); });
+
+  $('#hospCode').addEventListener('input', function () {
+    var t = $('#token').value, h = this.value.trim();
+    if (t && !t.startsWith(h)) $('#token').value = '';   // เปลี่ยนรหัสสถานพยาบาล → ต้องสร้าง token ใหม่
+  });
+
+  $('#btnGen').addEventListener('click', async function () {
+    var h = $('#hospCode').value.trim();
+    if (!/^\d{5}$|^\d{9}$/.test(h)) return UI.toast('รหัสสถานพยาบาลไม่ถูกต้อง', 'ต้องเป็นตัวเลข 5 หรือ 9 หลัก', 'warn');
+    if ($('#token').value && !(await UI.confirm('สร้าง Token ใหม่?', 'Token เดิมจะใช้ไม่ได้ทันทีหลังบันทึก ระบบอื่นที่เรียก API ด้วย Token เดิมต้องเปลี่ยนตาม', 'สร้างใหม่'))) return;
+    try { $('#token').value = (await API.call('settings.token', { hospCode: h })).token; UI.toast('สร้าง Token แล้ว', 'กดบันทึกข้อมูลเชื่อมต่อเพื่อใช้งาน', 'ok'); }
+    catch (e) { UI.toast('สร้าง Token ไม่สำเร็จ', e.message, 'err'); }
+  });
+
+  $('#btnTest').addEventListener('click', async function () {
+    var btn = this, box = $('#testResult');
+    UI.busy(btn, true, 'กำลังทดสอบ…');
+    try {
+      var t = (await API.call('settings.test', form())).result;
+      box.className = 'alert ' + (t.ok ? (t.missing && t.missing.length ? 'alert-warn' : 'alert-ok') : 'alert-err');
+      box.innerHTML = t.ok
+        ? '<b>✅ เชื่อมต่อสำเร็จ</b> · ใช้เวลา ' + t.elapsed + ' ms (Latency)<br><span class="small">' + UI.esc(t.version) + ' · ฐานข้อมูล ' + UI.esc(t.database) + '</span>' +
+          (t.missing && t.missing.length ? '<br><span class="small">⚠️ ไม่พบตาราง: ' + UI.esc(t.missing.join(', ')) + '</span>' : '<br><span class="small">พบตารางที่จำเป็นครบ</span>')
+        : '<b>⛔ เชื่อมต่อไม่สำเร็จ</b><br><span class="small">' + UI.esc(t.error) + '</span>';
+    } catch (e) { box.className = 'alert alert-err'; box.textContent = e.message; }
+    UI.busy(btn, false);
+  });
+
+  $('#btnSave').addEventListener('click', async function () {
+    var btn = this;
+    UI.busy(btn, true, 'กำลังบันทึก…');
+    try {
+      await API.call('settings.save', form());
+      UI.toast('บันทึกข้อมูลเชื่อมต่อแล้ว', 'กำลังกลับไปหน้าเข้าสู่ระบบ…', 'ok', 1500);
+      setTimeout(function () { location.href = '/'; }, 700);
+    } catch (e) { UI.toast('บันทึกไม่สำเร็จ', e.message, 'err'); UI.busy(btn, false); }
+  });
+})();
+</script>
+</body>
+</html>
